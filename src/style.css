@@ -44,3 +44,15 @@ h1 em { color: #d3a15e; font-style: normal; }
   #controls-help b { font-size: 9px; }
   .panel { padding: 32px 24px 27px; }
 }
+
+
+#character-lab{position:absolute;right:22px;top:86px;z-index:4;width:190px;padding:15px;border:1px solid rgba(211,161,94,.38);border-radius:13px;background:rgba(24,17,12,.88);box-shadow:0 12px 36px rgba(0,0,0,.35);backdrop-filter:blur(12px)}
+.lab-title{font-size:11px;font-weight:800;letter-spacing:.15em;color:#e8bd83}
+.lab-subtitle{margin:5px 0 11px;color:#bda990;font-size:11px}
+.lab-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lab-character,.lab-modes button{border:1px solid rgba(225,194,155,.2);border-radius:7px;padding:8px 5px;background:rgba(255,255,255,.045);color:#e9dccb;font:600 11px 'DM Sans',sans-serif;cursor:pointer}
+.lab-character:hover,.lab-modes button:hover{background:rgba(211,161,94,.15)}
+.lab-character.active,.lab-modes button.active{border-color:#d3a15e;background:rgba(211,161,94,.22);color:#ffdfb5}
+.lab-modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px}
+.lab-help{margin-top:10px;color:#9e8a75;font-size:9px;line-height:1.5}
+@media(max-width:650px){#character-lab{top:65px;right:10px;width:150px;padding:10px}.lab-character{padding:7px 3px;font-size:10px}.lab-help{font-size:8px}}
