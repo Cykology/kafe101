@@ -36,6 +36,7 @@ let playerRig = null;
 let cameraMode = 'fps';
 const playerPosition = new THREE.Vector3(0, 0, 5.25);
 let playerMoving = false;
+const remoteCharacters = [];
 const keys = { forward: false, backward: false, left: false, right: false, run: false };
 let toastTimer = 0;
 let started = false;
@@ -286,7 +287,9 @@ function createStarterRig(model) {
     const arm=armBand*smooth(ax,w*.16,w*.39);
     const legBand=1-smooth(y,b.min.y+h*.08,b.min.y+h*.39);
     const leg=legBand*smooth(ax,w*.025,w*.22);
-    const raw=[Math.max(.02,1-head-arm-leg),0,head,side<0?arm:0,side>0?arm:0,side<0?leg:0,side>0?leg:0];
+    const rootWeight=Math.min(.22,legBand*.22+.025);
+    const spineWeight=Math.max(.02,1-head-arm-leg-rootWeight);
+    const raw=[rootWeight,spineWeight,head,side<0?arm:0,side>0?arm:0,side<0?leg:0,side>0?leg:0];
     const sum=raw.reduce((a,v)=>a+v,0);
     const sorted=raw.map((v,j)=>[v,j]).sort((a,z)=>z[0]-a[0]).slice(0,4);
     const total=sorted.reduce((a,v)=>a+v[0],0)||1;
@@ -344,6 +347,34 @@ function setCameraMode(mode){
   updateCharacterMenu();
   showToast(mode.toUpperCase()+' kamera');
 }
+function rebuildRemoteCharacters(exceptId){
+  for(const item of remoteCharacters){
+    scene.remove(item.model);
+    const at=colliders.indexOf(item.collider);
+    if(at>=0) colliders.splice(at,1);
+    const idleAt=idleCharacters.findIndex(x=>x.model===item.model);
+    if(idleAt>=0) idleCharacters.splice(idleAt,1);
+  }
+  remoteCharacters.length=0;
+  const seats=[[-3.35,0,-1.75,-Math.PI/2],[3.35,0,-1.75,Math.PI/2],[-3.35,0,2.8,-Math.PI/2],[3.35,0,2.8,Math.PI/2]];
+  const others=characterRoster.filter(c=>c.id!==exceptId&&characterAssets.has(c.id));
+  others.forEach((c,i)=>{
+    const model=characterAssets.get(c.id).clone(true);
+    model.position.set(seats[i][0],0,seats[i][2]); model.rotation.y=seats[i][3];
+    model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+    scene.add(model);
+    const rig=createStarterRig(model);
+    const idle={model,rig,phase:Math.random()*Math.PI*2,baseY:0};
+    idleCharacters.push(idle);
+    model.updateMatrixWorld(true);
+    const box=new THREE.Box3().setFromObject(model);
+    const fx=Math.max(.34,Math.min(.62,(box.max.x-box.min.x)*.34));
+    const fz=Math.max(.34,Math.min(.62,(box.max.z-box.min.z)*.34));
+    const collider={minX:model.position.x-fx,maxX:model.position.x+fx,minZ:model.position.z-fz,maxZ:model.position.z+fz,pad:.22};
+    colliders.push(collider);
+    remoteCharacters.push({model,rig,collider});
+  });
+}
 function selectPlayerCharacter(id){
   const asset=characterAssets.get(id), config=characterRoster.find(c=>c.id===id);
   if(!asset||!config) return;
@@ -356,6 +387,7 @@ function selectPlayerCharacter(id){
   scene.add(playerAvatar);
   playerRig=createStarterRig(playerAvatar);
   playerAvatar.visible=cameraMode==='tps';
+  rebuildRemoteCharacters(id);
   updateCharacterMenu();
   showToast(config.name+' karakteri seçildi');
 }
@@ -371,22 +403,7 @@ async function loadCharacterPreview() {
   const ready=characterRoster.filter(c=>characterAssets.has(c.id));
   if(!ready.length){showToast('Karakter modelleri yüklenemedi');return;}
   selectPlayerCharacter(ready[0].id);
-  // Three remote-player stand-ins; in online play these are replaced by other clients.
-  const seats=[[-3.35,0,-1.75, -Math.PI/2],[3.35,0,-1.75,Math.PI/2],[-3.35,0,2.8,-Math.PI/2],[3.35,0,2.8,Math.PI/2]];
-  const others=ready.filter(c=>c.id!==ready[0].id);
-  others.forEach((c,i)=>{
-    const model=characterAssets.get(c.id).clone(true);
-    model.position.set(seats[i][0],0,seats[i][2]); model.rotation.y=seats[i][3];
-    model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
-    scene.add(model);
-    const rig=createStarterRig(model);
-    idleCharacters.push({model,rig,phase:Math.random()*Math.PI*2,baseY:0});
-    model.updateMatrixWorld(true);
-    const box=new THREE.Box3().setFromObject(model);
-    const fx=Math.max(.34,Math.min(.62,(box.max.x-box.min.x)*.34));
-    const fz=Math.max(.34,Math.min(.62,(box.max.z-box.min.z)*.34));
-    colliders.push({minX:model.position.x-fx,maxX:model.position.x+fx,minZ:model.position.z-fz,maxZ:model.position.z+fz,pad:.22});
-  });
+  rebuildRemoteCharacters(ready[0].id);
   makeCharacterMenu();
   if(ready.length!==4) console.error('Karakter yükleme hataları:',results.filter(x=>x.status==='rejected'));
   showToast('Oyuncu avatarı ve '+others.length+' karakter yüklendi');
