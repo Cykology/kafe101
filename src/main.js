@@ -243,8 +243,8 @@ addBox('Exterior ground', 0, -0.25, 8.0, 6.5, 0.2, 4.0, mat(0x393c31), { castSha
 // Four supplied character models. This is a local visual preview; multiplayer
 // seat ownership and unique assignment will be connected in the multiplayer stage.
 const characterRoster = [
-  { id: 'bear', name: 'Ayı', file: '/characters/ayı.glb', targetHeight: 1.70, position: [-3.35, 0, -1.75], rotation: -Math.PI / 2 },
-  { id: 'dwarf', name: 'Cüce', file: '/characters/cüce.glb', targetHeight: 0.95, position: [3.35, 0, -1.75], rotation: Math.PI / 2 },
+  { id: 'bear', name: 'Ayı', file: '/characters/bear.glb', targetHeight: 1.70, position: [-3.35, 0, -1.75], rotation: -Math.PI / 2 },
+  { id: 'dwarf', name: 'Cüce', file: '/characters/dwarf.glb', targetHeight: 0.95, position: [3.35, 0, -1.75], rotation: Math.PI / 2 },
   { id: 'hulk', name: 'Hulk', file: '/characters/hulk.glb', targetHeight: 1.85, position: [-3.35, 0, 2.8], rotation: -Math.PI / 2 },
   { id: 'panda', name: 'Panda', file: '/characters/panda.glb', targetHeight: 1.25, position: [3.35, 0, 2.8], rotation: Math.PI / 2 },
 ];
