@@ -40,6 +40,8 @@ const remoteCharacters = [];
 const keys = { forward: false, backward: false, left: false, right: false, run: false };
 let toastTimer = 0;
 let started = false;
+let menuUnlocking = false;
+let characterMenuOpen = false;
 
 const mat = (color, roughness = 0.8, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 const materials = {
@@ -326,7 +328,7 @@ function applyCharacterScale(model, character) {
 function makeCharacterMenu() {
   if(document.getElementById('character-lab')) return;
   const panel=document.createElement('section'); panel.id='character-lab';
-  panel.innerHTML='<div class="lab-title">KARAKTER TESTİ</div><div class="lab-subtitle">Avatarını seç</div><div class="lab-list"></div><div class="lab-modes"><button data-mode="fps">FPS</button><button data-mode="tps">TPS</button></div><div class="lab-help">V: Kamera modu · WASD: Hareket · Shift: Koş</div>';
+  panel.innerHTML='<div class="lab-title">KARAKTER TESTİ</div><div class="lab-subtitle">Avatarını seç</div><div class="lab-list"></div><div class="lab-modes"><button data-mode="fps">FPS</button><button data-mode="tps">TPS</button></div><button class="lab-resume">OYUNA DÖN</button><div class="lab-help">M: Menüyü aç · V: Kamera · WASD: Hareket</div>';
   root.appendChild(panel);
   const list=panel.querySelector('.lab-list');
   for(const c of characterRoster){
@@ -334,6 +336,7 @@ function makeCharacterMenu() {
     b.addEventListener('click',()=>selectPlayerCharacter(c.id)); list.appendChild(b);
   }
   panel.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setCameraMode(b.dataset.mode)));
+  panel.querySelector('.lab-resume').addEventListener('click',()=>{characterMenuOpen=false;panel.classList.remove('open');controls.lock();});
   updateCharacterMenu();
 }
 function updateCharacterMenu(){
@@ -363,7 +366,7 @@ function rebuildRemoteCharacters(exceptId){
     model.position.set(seats[i][0],0,seats[i][2]); model.rotation.y=seats[i][3];
     model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
     scene.add(model);
-    const rig=createStarterRig(model);
+    const rig=null;
     const idle={model,rig,phase:Math.random()*Math.PI*2,baseY:0};
     idleCharacters.push(idle);
     model.updateMatrixWorld(true);
@@ -385,7 +388,7 @@ function selectPlayerCharacter(id){
   playerAvatar.rotation.y=Math.PI;
   playerAvatar.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
   scene.add(playerAvatar);
-  playerRig=createStarterRig(playerAvatar);
+  playerRig=null;
   playerAvatar.visible=cameraMode==='tps';
   rebuildRemoteCharacters(id);
   updateCharacterMenu();
@@ -431,9 +434,18 @@ function showPause() {
   startButton.textContent = 'DEVAM ET';
 }
 controls.addEventListener('lock', () => { overlay.classList.remove('visible'); started = true; });
-controls.addEventListener('unlock', showPause);
+controls.addEventListener('unlock', () => { if(menuUnlocking){menuUnlocking=false;return;} showPause(); });
 startButton.addEventListener('click', () => { controls.lock(); });
-window.addEventListener('keydown',event=>{if(event.code==='KeyV'&&!event.repeat){setCameraMode(cameraMode==='fps'?'tps':'fps');}});
+window.addEventListener('keydown',event=>{
+  if(event.code==='KeyV'&&!event.repeat){setCameraMode(cameraMode==='fps'?'tps':'fps');}
+  if(event.code==='KeyM'&&!event.repeat){
+    const panel=document.getElementById('character-lab');
+    if(!panel)return;
+    characterMenuOpen=!characterMenuOpen;
+    panel.classList.toggle('open',characterMenuOpen);
+    if(characterMenuOpen&&controls.isLocked){menuUnlocking=true;controls.unlock();}
+  }
+});
 
 window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyW' || event.code === 'ArrowUp') keys.forward = true;
