@@ -29,6 +29,7 @@ root.insertBefore(renderer.domElement, root.firstChild);
 const controls = new PointerLockControls(camera, document.body);
 const clock = new THREE.Clock();
 const colliders = [];
+const idleCharacters = [];
 const keys = { forward: false, backward: false, left: false, right: false, run: false };
 let toastTimer = 0;
 let started = false;
@@ -280,6 +281,12 @@ async function loadCharacterPreview() {
       if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; }
     });
     scene.add(model);
+    idleCharacters.push({
+      model,
+      baseY: model.position.y,
+      baseRotationZ: model.rotation.z,
+      phase: Math.random() * Math.PI * 2,
+    });
 
     // Give each static character a simple walk-blocking footprint.
     // The player controller uses axis-aligned collision checks in the X/Z plane.
@@ -368,6 +375,12 @@ function updateMovement(delta) {
 function animate() {
   requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.elapsedTime;
+  for (const character of idleCharacters) {
+    const t = elapsed * 1.35 + character.phase;
+    character.model.position.y = character.baseY + Math.sin(t) * 0.012;
+    character.model.rotation.z = character.baseRotationZ + Math.sin(t * 0.72) * 0.009;
+  }
   updateMovement(delta);
   renderer.render(scene, camera);
 }
