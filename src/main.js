@@ -259,6 +259,59 @@ function shuffledCharacters(items) {
   return result;
 }
 
+// Procedural starter rig for the supplied single-mesh GLB characters.
+// The head region receives a dedicated bone so it can look toward the player.
+function createStarterRig(model) {
+  let sourceMesh = null;
+  model.traverse((child) => { if (!sourceMesh && child.isMesh) sourceMesh = child; });
+  if (!sourceMesh || sourceMesh.isSkinnedMesh) return null;
+
+  const geometry = sourceMesh.geometry.clone();
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  const height = Math.max(bounds.max.y - bounds.min.y, 0.001);
+  const headPivotY = bounds.min.y + height * 0.82;
+  const spinePivotY = bounds.min.y + height * 0.43;
+  const neckPivotY = bounds.min.y + height * 0.70;
+  const positions = geometry.attributes.position;
+  const skinIndices = [];
+  const skinWeights = [];
+
+  for (let i = 0; i < positions.count; i++) {
+    const y = positions.getY(i);
+    const headWeight = THREE.MathUtils.smoothstep(y, bounds.min.y + height * 0.72, bounds.min.y + height * 0.86);
+    const spineWeight = (1 - headWeight) * THREE.MathUtils.smoothstep(y, bounds.min.y + height * 0.22, bounds.min.y + height * 0.52);
+    const rootWeight = Math.max(0, 1 - headWeight - spineWeight);
+    skinIndices.push(0, 1, 2, 0);
+    skinWeights.push(rootWeight, spineWeight, headWeight, 0);
+  }
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+  const rootBone = new THREE.Bone(); rootBone.name = 'Root'; rootBone.position.y = bounds.min.y;
+  const spineBone = new THREE.Bone(); spineBone.name = 'Spine'; spineBone.position.y = spinePivotY - bounds.min.y;
+  const neckBone = new THREE.Bone(); neckBone.name = 'Neck'; neckBone.position.y = neckPivotY - spinePivotY;
+  const headBone = new THREE.Bone(); headBone.name = 'Head'; headBone.position.y = headPivotY - neckPivotY;
+  rootBone.add(spineBone); spineBone.add(neckBone); neckBone.add(headBone);
+
+  const skinnedMesh = new THREE.SkinnedMesh(geometry, sourceMesh.material);
+  skinnedMesh.name = sourceMesh.name || 'CharacterSkinnedMesh';
+  skinnedMesh.position.copy(sourceMesh.position);
+  skinnedMesh.quaternion.copy(sourceMesh.quaternion);
+  skinnedMesh.scale.copy(sourceMesh.scale);
+  skinnedMesh.castShadow = true;
+  skinnedMesh.receiveShadow = true;
+  const parent = sourceMesh.parent;
+  parent.add(rootBone);
+  parent.add(skinnedMesh);
+  parent.remove(sourceMesh);
+  model.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton([rootBone, spineBone, neckBone, headBone]);
+  skinnedMesh.bind(skeleton);
+  skinnedMesh.frustumCulled = false;
+  return { rootBone, spineBone, neckBone, headBone, skinnedMesh, height };
+}
+
 async function loadCharacterPreview() {
   const loader = new GLTFLoader();
   const assigned = shuffledCharacters(characterRoster);
@@ -281,8 +334,10 @@ async function loadCharacterPreview() {
       if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; }
     });
     scene.add(model);
+    const rig = createStarterRig(model);
     idleCharacters.push({
       model,
+      rig,
       baseY: model.position.y,
       baseRotationZ: model.rotation.z,
       phase: Math.random() * Math.PI * 2,
@@ -377,9 +432,22 @@ function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   const elapsed = clock.elapsedTime;
   for (const character of idleCharacters) {
-    const t = elapsed * 1.35 + character.phase;
-    character.model.position.y = character.baseY + Math.sin(t) * 0.012;
-    character.model.rotation.z = character.baseRotationZ + Math.sin(t * 0.72) * 0.009;
+    const t = elapsed * 0.8 + character.phase;
+    character.model.position.y = character.baseY + Math.sin(t) * 0.006;
+    character.model.rotation.z = character.baseRotationZ + Math.sin(t * 0.65) * 0.004;
+    if (character.rig?.headBone) {
+      const target = character.model.worldToLocal(camera.position.clone());
+      const dx = target.x;
+      const dz = target.z;
+      const distance = Math.hypot(dx, dz);
+      const desiredYaw = distance < 5.5 ? Math.atan2(dx, dz) : Math.sin(t * 0.35) * 0.10;
+      character.rig.headBone.rotation.y = THREE.MathUtils.damp(
+        character.rig.headBone.rotation.y,
+        THREE.MathUtils.clamp(desiredYaw, -0.62, 0.62),
+        3.2,
+        delta
+      );
+    }
   }
   updateMovement(delta);
   renderer.render(scene, camera);
