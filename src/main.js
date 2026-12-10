@@ -403,10 +403,9 @@ async function loadCharacterPreview() {
   const ready=characterRoster.filter(c=>characterAssets.has(c.id));
   if(!ready.length){showToast('Karakter modelleri yüklenemedi');return;}
   selectPlayerCharacter(ready[0].id);
-  rebuildRemoteCharacters(ready[0].id);
   makeCharacterMenu();
   if(ready.length!==4) console.error('Karakter yükleme hataları:',results.filter(x=>x.status==='rejected'));
-  showToast('Oyuncu avatarı ve '+others.length+' karakter yüklendi');
+  showToast('Oyuncu avatarı ve '+remoteCharacters.length+' karakter yüklendi');
 }
 
 // Collision helper: move axis-by-axis to slide along furniture.
