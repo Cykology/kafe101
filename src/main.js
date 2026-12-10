@@ -302,8 +302,8 @@ function createStarterRig(model) {
   const head=new THREE.Bone(); head.name='Head'; head.position.set(0,h*.38,0); spine.add(head);
   const leftArm=new THREE.Bone(); leftArm.name='LeftArm'; leftArm.position.set(-w*.22,h*.23,0); spine.add(leftArm);
   const rightArm=new THREE.Bone(); rightArm.name='RightArm'; rightArm.position.set(w*.22,h*.23,0); spine.add(rightArm);
-  const leftLeg=new THREE.Bone(); leftLeg.name='LeftLeg'; leftLeg.position.set(-w*.13,-h*.43,0); rootBone.add(leftLeg);
-  const rightLeg=new THREE.Bone(); rightLeg.name='RightLeg'; rightLeg.position.set(w*.13,-h*.43,0); rootBone.add(rightLeg);
+  const leftLeg=new THREE.Bone(); leftLeg.name='LeftLeg'; leftLeg.position.set(-w*.13,h*.08,0); rootBone.add(leftLeg);
+  const rightLeg=new THREE.Bone(); rightLeg.name='RightLeg'; rightLeg.position.set(w*.13,h*.08,0); rootBone.add(rightLeg);
   const skinned=new THREE.SkinnedMesh(geometry,mesh.material);
   skinned.name=mesh.name||'CharacterRigMesh';
   skinned.position.copy(mesh.position); skinned.quaternion.copy(mesh.quaternion); skinned.scale.copy(mesh.scale);
@@ -468,7 +468,7 @@ function updateMovement(delta) {
   if(playerAvatar){
     playerAvatar.position.copy(playerPosition);
     const movingDirection=direction.clone();
-    if(playerMoving) playerAvatar.rotation.y=Math.atan2(movingDirection.x,movingDirection.z)+Math.PI;
+    if(playerMoving) playerAvatar.rotation.y=Math.atan2(movingDirection.x,movingDirection.z);
   }
   if(cameraMode==='fps') camera.position.set(playerPosition.x,1.68,playerPosition.z);
   else {
