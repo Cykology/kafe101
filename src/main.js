@@ -506,7 +506,8 @@ function animate() {
     const target=new THREE.Vector3(cameraDir.x,0,cameraDir.z);
     const local=target.applyAxisAngle(new THREE.Vector3(0,1,0),-c.model.rotation.y);
     const yaw=Math.atan2(local.x,local.z);
-    if(c.rig?.head)c.rig.head.rotation.y=THREE.MathUtils.damp(c.rig.head.rotation.y,THREE.MathUtils.clamp(yaw,-.72,.72),5,delta);
+    const remoteHead=c.model.userData.rig?.head;
+    if(remoteHead)remoteHead.rotation.y=THREE.MathUtils.damp(remoteHead.rotation.y,THREE.MathUtils.clamp(yaw,-.72,.72),5,delta);
     animateRig(c.model.userData.rig,elapsed*.7+c.phase,false);
   }
   renderer.render(scene,camera);
