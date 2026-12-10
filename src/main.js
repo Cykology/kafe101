@@ -280,6 +280,20 @@ async function loadCharacterPreview() {
       if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; }
     });
     scene.add(model);
+
+    // Give each static character a simple walk-blocking footprint.
+    // The player controller uses axis-aligned collision checks in the X/Z plane.
+    model.updateMatrixWorld(true);
+    const worldBounds = new THREE.Box3().setFromObject(model);
+    const footprintX = Math.max(0.34, Math.min(0.62, (worldBounds.max.x - worldBounds.min.x) * 0.34));
+    const footprintZ = Math.max(0.34, Math.min(0.62, (worldBounds.max.z - worldBounds.min.z) * 0.34));
+    colliders.push({
+      minX: model.position.x - footprintX,
+      maxX: model.position.x + footprintX,
+      minZ: model.position.z - footprintZ,
+      maxZ: model.position.z + footprintZ,
+      pad: 0.22,
+    });
     return character.name;
   }));
   const count = loaded.filter((item) => item.status === 'fulfilled').length;
