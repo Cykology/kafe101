@@ -39,3 +39,7 @@ Import this project into Vercel from a Git repository. Vercel should detect Vite
 6. Audio, animations, polish and optimization
 
 The current build is a playable foundation, not the finished game. Placeholder geometry will be refined as the project progresses.
+
+
+## Character model preview (Stage 1.1)
+Four supplied GLB models are loaded from `public/characters/` and shuffled for the local visual preview. Display heights are normalized to approximate sizes. The models are static meshes with no animation rigs/clips. This preview is not yet the final multiplayer assignment system: unique player-to-character assignment will be implemented with the authoritative multiplayer room in a later stage.

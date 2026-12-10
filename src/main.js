@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const root = document.getElementById('game-root');
 const overlay = document.getElementById('overlay');
@@ -239,6 +240,54 @@ pendant(4.8, -4.0, 18);
 addBox('Entry mat', 0, 0.015, 5.5, 1.85, 0.025, 1.0, mat(0x513326));
 addBox('Exterior ground', 0, -0.25, 8.0, 6.5, 0.2, 4.0, mat(0x393c31), { castShadow: false });
 
+// Four supplied character models. This is a local visual preview; multiplayer
+// seat ownership and unique assignment will be connected in the multiplayer stage.
+const characterRoster = [
+  { id: 'bear', name: 'Ayı', file: '/characters/ayı.glb', targetHeight: 1.70, position: [-3.35, 0, -1.75], rotation: -Math.PI / 2 },
+  { id: 'dwarf', name: 'Cüce', file: '/characters/cüce.glb', targetHeight: 0.95, position: [3.35, 0, -1.75], rotation: Math.PI / 2 },
+  { id: 'hulk', name: 'Hulk', file: '/characters/hulk.glb', targetHeight: 1.85, position: [-3.35, 0, 2.8], rotation: -Math.PI / 2 },
+  { id: 'panda', name: 'Panda', file: '/characters/panda.glb', targetHeight: 1.25, position: [3.35, 0, 2.8], rotation: Math.PI / 2 },
+];
+
+function shuffledCharacters(items) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+async function loadCharacterPreview() {
+  const loader = new GLTFLoader();
+  const assigned = shuffledCharacters(characterRoster);
+  const loaded = await Promise.allSettled(assigned.map(async (character) => {
+    const gltf = await loader.loadAsync(character.file);
+    const model = gltf.scene;
+    model.name = `Character-${character.id}`;
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    const scale = character.targetHeight / Math.max(size.y, 0.001);
+    model.scale.setScalar(scale);
+    model.updateMatrixWorld(true);
+    const scaledBounds = new THREE.Box3().setFromObject(model);
+    model.position.set(...character.position);
+    model.position.y -= scaledBounds.min.y;
+    model.rotation.y = character.rotation;
+    model.traverse((child) => {
+      if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; }
+    });
+    scene.add(model);
+    return character.name;
+  }));
+  const count = loaded.filter((item) => item.status === 'fulfilled').length;
+  if (count !== 4) console.error('Karakter yükleme hataları:', loaded.filter((item) => item.status === 'rejected'));
+  if (count === 4) showToast('4 karakter modeli yüklendi');
+  else showToast(`${count}/4 karakter modeli yüklendi. Konsolu kontrol edin.`);
+}
+
 // Collision helper: move axis-by-axis to slide along furniture.
 function collides(x, z) {
   if (x < -7.45 || x > 7.45 || z < -5.95 || z > 6.15) return true;
@@ -246,6 +295,14 @@ function collides(x, z) {
     if (x > c.minX - c.pad && x < c.maxX + c.pad && z > c.minZ - c.pad && z < c.maxZ + c.pad) return true;
   }
   return false;
+}
+
+function showToast(message) {
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('visible'), 2400);
 }
 
 function showPause() {
@@ -307,6 +364,9 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.7));
 });
+
+// Load the four supplied character models for the current visual prototype.
+loadCharacterPreview().catch((error) => { console.error('Karakterler yüklenemedi:', error); showToast('Karakter modelleri yüklenemedi'); });
 
 // Remove the loading curtain after the first scene frame.
 renderer.render(scene, camera);
