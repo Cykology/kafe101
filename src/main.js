@@ -30,6 +30,12 @@ const controls = new PointerLockControls(camera, document.body);
 const clock = new THREE.Clock();
 const colliders = [];
 const idleCharacters = [];
+const characterAssets = new Map();
+let playerAvatar = null;
+let playerRig = null;
+let cameraMode = 'fps';
+const playerPosition = new THREE.Vector3(0, 0, 5.25);
+let playerMoving = false;
 const keys = { forward: false, backward: false, left: false, right: false, run: false };
 let toastTimer = 0;
 let started = false;
@@ -259,109 +265,131 @@ function shuffledCharacters(items) {
   return result;
 }
 
-// Procedural starter rig for the supplied single-mesh GLB characters.
-// The head region receives a dedicated bone so it can look toward the player.
+// Procedural skinning rig for the supplied unrigged, single-mesh character assets.
 function createStarterRig(model) {
-  let sourceMesh = null;
-  model.traverse((child) => { if (!sourceMesh && child.isMesh) sourceMesh = child; });
-  if (!sourceMesh || sourceMesh.isSkinnedMesh) return null;
-
-  const geometry = sourceMesh.geometry.clone();
+  let mesh = null;
+  model.traverse((o) => { if (!mesh && o.isMesh) mesh = o; });
+  if (!mesh || mesh.isSkinnedMesh) return null;
+  const geometry = mesh.geometry.clone();
   geometry.computeBoundingBox();
-  const bounds = geometry.boundingBox;
-  const height = Math.max(bounds.max.y - bounds.min.y, 0.001);
-  const headPivotY = bounds.min.y + height * 0.82;
-  const spinePivotY = bounds.min.y + height * 0.43;
-  const neckPivotY = bounds.min.y + height * 0.70;
-  const positions = geometry.attributes.position;
-  const skinIndices = [];
-  const skinWeights = [];
-
-  for (let i = 0; i < positions.count; i++) {
-    const y = positions.getY(i);
-    const headWeight = THREE.MathUtils.smoothstep(y, bounds.min.y + height * 0.72, bounds.min.y + height * 0.86);
-    const spineWeight = (1 - headWeight) * THREE.MathUtils.smoothstep(y, bounds.min.y + height * 0.22, bounds.min.y + height * 0.52);
-    const rootWeight = Math.max(0, 1 - headWeight - spineWeight);
-    skinIndices.push(0, 1, 2, 0);
-    skinWeights.push(rootWeight, spineWeight, headWeight, 0);
+  const b = geometry.boundingBox;
+  const h = Math.max(b.max.y - b.min.y, 0.001);
+  const w = Math.max(b.max.x - b.min.x, 0.001);
+  const cx = (b.min.x + b.max.x) * 0.5;
+  const smooth = (v,a,z) => THREE.MathUtils.smoothstep(v,a,z);
+  const indices = [], weights = [];
+  const p = geometry.attributes.position;
+  for (let i=0;i<p.count;i++) {
+    const x=p.getX(i)-cx, y=p.getY(i), side=Math.sign(x)||1, ax=Math.abs(x);
+    const head=smooth(y,b.min.y+h*.73,b.min.y+h*.91);
+    const armBand=smooth(y,b.min.y+h*.38,b.min.y+h*.58)*(1-smooth(y,b.min.y+h*.72,b.min.y+h*.82));
+    const arm=armBand*smooth(ax,w*.16,w*.39);
+    const legBand=1-smooth(y,b.min.y+h*.08,b.min.y+h*.39);
+    const leg=legBand*smooth(ax,w*.025,w*.22);
+    const raw=[Math.max(.02,1-head-arm-leg),0,head,side<0?arm:0,side>0?arm:0,side<0?leg:0,side>0?leg:0];
+    const sum=raw.reduce((a,v)=>a+v,0);
+    const sorted=raw.map((v,j)=>[v,j]).sort((a,z)=>z[0]-a[0]).slice(0,4);
+    const total=sorted.reduce((a,v)=>a+v[0],0)||1;
+    for(let k=0;k<4;k++){indices.push(sorted[k]?.[1]??0);weights.push((sorted[k]?.[0]??0)/total);}
   }
-  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
-  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
-
-  const rootBone = new THREE.Bone(); rootBone.name = 'Root'; rootBone.position.y = bounds.min.y;
-  const spineBone = new THREE.Bone(); spineBone.name = 'Spine'; spineBone.position.y = spinePivotY - bounds.min.y;
-  const neckBone = new THREE.Bone(); neckBone.name = 'Neck'; neckBone.position.y = neckPivotY - spinePivotY;
-  const headBone = new THREE.Bone(); headBone.name = 'Head'; headBone.position.y = headPivotY - neckPivotY;
-  rootBone.add(spineBone); spineBone.add(neckBone); neckBone.add(headBone);
-
-  const skinnedMesh = new THREE.SkinnedMesh(geometry, sourceMesh.material);
-  skinnedMesh.name = sourceMesh.name || 'CharacterSkinnedMesh';
-  skinnedMesh.position.copy(sourceMesh.position);
-  skinnedMesh.quaternion.copy(sourceMesh.quaternion);
-  skinnedMesh.scale.copy(sourceMesh.scale);
-  skinnedMesh.castShadow = true;
-  skinnedMesh.receiveShadow = true;
-  const parent = sourceMesh.parent;
-  parent.add(rootBone);
-  parent.add(skinnedMesh);
-  parent.remove(sourceMesh);
+  geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(indices,4));
+  geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+  const rootBone=new THREE.Bone(); rootBone.name='Root'; rootBone.position.y=b.min.y;
+  const spine=new THREE.Bone(); spine.name='Spine'; spine.position.set(0,h*.43,0); rootBone.add(spine);
+  const head=new THREE.Bone(); head.name='Head'; head.position.set(0,h*.38,0); spine.add(head);
+  const leftArm=new THREE.Bone(); leftArm.name='LeftArm'; leftArm.position.set(-w*.22,h*.23,0); spine.add(leftArm);
+  const rightArm=new THREE.Bone(); rightArm.name='RightArm'; rightArm.position.set(w*.22,h*.23,0); spine.add(rightArm);
+  const leftLeg=new THREE.Bone(); leftLeg.name='LeftLeg'; leftLeg.position.set(-w*.13,-h*.43,0); rootBone.add(leftLeg);
+  const rightLeg=new THREE.Bone(); rightLeg.name='RightLeg'; rightLeg.position.set(w*.13,-h*.43,0); rootBone.add(rightLeg);
+  const skinned=new THREE.SkinnedMesh(geometry,mesh.material);
+  skinned.name=mesh.name||'CharacterRigMesh';
+  skinned.position.copy(mesh.position); skinned.quaternion.copy(mesh.quaternion); skinned.scale.copy(mesh.scale);
+  skinned.castShadow=true; skinned.receiveShadow=true;
+  const parent=mesh.parent; parent.add(rootBone); parent.add(skinned); parent.remove(mesh);
   model.updateMatrixWorld(true);
-  const skeleton = new THREE.Skeleton([rootBone, spineBone, neckBone, headBone]);
-  skinnedMesh.bind(skeleton);
-  skinnedMesh.frustumCulled = false;
-  return { rootBone, spineBone, neckBone, headBone, skinnedMesh, height };
+  const bones=[rootBone,spine,head,leftArm,rightArm,leftLeg,rightLeg];
+  skinned.bind(new THREE.Skeleton(bones)); skinned.frustumCulled=false;
+  return {rootBone,spine,head,leftArm,rightArm,leftLeg,rightLeg,skinned,height:h};
+}
+
+function applyCharacterScale(model, character) {
+  model.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(model), size=new THREE.Vector3();
+  box.getSize(size);
+  model.scale.setScalar(character.targetHeight/Math.max(size.y,.001));
+  model.updateMatrixWorld(true);
+}
+
+function makeCharacterMenu() {
+  if(document.getElementById('character-lab')) return;
+  const panel=document.createElement('section'); panel.id='character-lab';
+  panel.innerHTML='<div class="lab-title">KARAKTER TESTİ</div><div class="lab-subtitle">Avatarını seç</div><div class="lab-list"></div><div class="lab-modes"><button data-mode="fps">FPS</button><button data-mode="tps">TPS</button></div><div class="lab-help">V: Kamera modu · WASD: Hareket · Shift: Koş</div>';
+  root.appendChild(panel);
+  const list=panel.querySelector('.lab-list');
+  for(const c of characterRoster){
+    const b=document.createElement('button'); b.className='lab-character'; b.textContent=c.name; b.dataset.character=c.id;
+    b.addEventListener('click',()=>selectPlayerCharacter(c.id)); list.appendChild(b);
+  }
+  panel.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setCameraMode(b.dataset.mode)));
+  updateCharacterMenu();
+}
+function updateCharacterMenu(){
+  document.querySelectorAll('.lab-character').forEach(b=>b.classList.toggle('active',b.dataset.character===playerAvatar?.userData.characterId));
+  document.querySelectorAll('.lab-modes button').forEach(b=>b.classList.toggle('active',b.dataset.mode===cameraMode));
+}
+function setCameraMode(mode){
+  cameraMode=mode;
+  if(playerAvatar) playerAvatar.visible=mode==='tps';
+  if(mode==='fps') camera.position.set(playerPosition.x,1.68,playerPosition.z);
+  updateCharacterMenu();
+  showToast(mode.toUpperCase()+' kamera');
+}
+function selectPlayerCharacter(id){
+  const asset=characterAssets.get(id), config=characterRoster.find(c=>c.id===id);
+  if(!asset||!config) return;
+  if(playerAvatar) scene.remove(playerAvatar);
+  playerAvatar=asset.clone(true); playerAvatar.userData.characterId=id;
+  applyCharacterScale(playerAvatar,config);
+  playerAvatar.position.copy(playerPosition);
+  playerAvatar.rotation.y=Math.PI;
+  playerAvatar.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  scene.add(playerAvatar);
+  playerRig=createStarterRig(playerAvatar);
+  playerAvatar.visible=cameraMode==='tps';
+  updateCharacterMenu();
+  showToast(config.name+' karakteri seçildi');
 }
 
 async function loadCharacterPreview() {
-  const loader = new GLTFLoader();
-  const assigned = shuffledCharacters(characterRoster);
-  const loaded = await Promise.allSettled(assigned.map(async (character) => {
-    const gltf = await loader.loadAsync(character.file);
-    const model = gltf.scene;
-    model.name = `Character-${character.id}`;
-    model.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(model);
-    const size = new THREE.Vector3();
-    bounds.getSize(size);
-    const scale = character.targetHeight / Math.max(size.y, 0.001);
-    model.scale.setScalar(scale);
-    model.updateMatrixWorld(true);
-    const scaledBounds = new THREE.Box3().setFromObject(model);
-    model.position.set(...character.position);
-    model.position.y -= scaledBounds.min.y;
-    model.rotation.y = character.rotation;
-    model.traverse((child) => {
-      if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; }
-    });
-    scene.add(model);
-    const rig = createStarterRig(model);
-    idleCharacters.push({
-      model,
-      rig,
-      baseY: model.position.y,
-      baseRotationZ: model.rotation.z,
-      phase: Math.random() * Math.PI * 2,
-    });
-
-    // Give each static character a simple walk-blocking footprint.
-    // The player controller uses axis-aligned collision checks in the X/Z plane.
-    model.updateMatrixWorld(true);
-    const worldBounds = new THREE.Box3().setFromObject(model);
-    const footprintX = Math.max(0.34, Math.min(0.62, (worldBounds.max.x - worldBounds.min.x) * 0.34));
-    const footprintZ = Math.max(0.34, Math.min(0.62, (worldBounds.max.z - worldBounds.min.z) * 0.34));
-    colliders.push({
-      minX: model.position.x - footprintX,
-      maxX: model.position.x + footprintX,
-      minZ: model.position.z - footprintZ,
-      maxZ: model.position.z + footprintZ,
-      pad: 0.22,
-    });
-    return character.name;
+  const loader=new GLTFLoader();
+  const results=await Promise.allSettled(characterRoster.map(async c=>{
+    const gltf=await loader.loadAsync(c.file);
+    const asset=gltf.scene; asset.name='Asset-'+c.id; applyCharacterScale(asset,c);
+    characterAssets.set(c.id,asset);
+    return c;
   }));
-  const count = loaded.filter((item) => item.status === 'fulfilled').length;
-  if (count !== 4) console.error('Karakter yükleme hataları:', loaded.filter((item) => item.status === 'rejected'));
-  if (count === 4) showToast('4 karakter modeli yüklendi');
-  else showToast(`${count}/4 karakter modeli yüklendi. Konsolu kontrol edin.`);
+  const ready=characterRoster.filter(c=>characterAssets.has(c.id));
+  if(!ready.length){showToast('Karakter modelleri yüklenemedi');return;}
+  selectPlayerCharacter(ready[0].id);
+  // Three remote-player stand-ins; in online play these are replaced by other clients.
+  const seats=[[-3.35,0,-1.75, -Math.PI/2],[3.35,0,-1.75,Math.PI/2],[-3.35,0,2.8,-Math.PI/2],[3.35,0,2.8,Math.PI/2]];
+  const others=ready.filter(c=>c.id!==ready[0].id);
+  others.forEach((c,i)=>{
+    const model=characterAssets.get(c.id).clone(true);
+    model.position.set(seats[i][0],0,seats[i][2]); model.rotation.y=seats[i][3];
+    model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+    scene.add(model);
+    const rig=createStarterRig(model);
+    idleCharacters.push({model,rig,phase:Math.random()*Math.PI*2,baseY:0});
+    model.updateMatrixWorld(true);
+    const box=new THREE.Box3().setFromObject(model);
+    const fx=Math.max(.34,Math.min(.62,(box.max.x-box.min.x)*.34));
+    const fz=Math.max(.34,Math.min(.62,(box.max.z-box.min.z)*.34));
+    colliders.push({minX:model.position.x-fx,maxX:model.position.x+fx,minZ:model.position.z-fz,maxZ:model.position.z+fz,pad:.22});
+  });
+  makeCharacterMenu();
+  if(ready.length!==4) console.error('Karakter yükleme hataları:',results.filter(x=>x.status==='rejected'));
+  showToast('Oyuncu avatarı ve '+others.length+' karakter yüklendi');
 }
 
 // Collision helper: move axis-by-axis to slide along furniture.
@@ -389,6 +417,7 @@ function showPause() {
 controls.addEventListener('lock', () => { overlay.classList.remove('visible'); started = true; });
 controls.addEventListener('unlock', showPause);
 startButton.addEventListener('click', () => { controls.lock(); });
+window.addEventListener('keydown',event=>{if(event.code==='KeyV'&&!event.repeat){setCameraMode(cameraMode==='fps'?'tps':'fps');}});
 
 window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyW' || event.code === 'ArrowUp') keys.forward = true;
@@ -407,50 +436,58 @@ window.addEventListener('keyup', (event) => {
 window.addEventListener('blur', () => { Object.keys(keys).forEach((key) => keys[key] = false); });
 
 function updateMovement(delta) {
-  if (!controls.isLocked) return;
-  const forward = Number(keys.forward) - Number(keys.backward);
-  const right = Number(keys.right) - Number(keys.left);
-  if (!forward && !right) return;
-  const speed = keys.run ? 5.3 : 3.15;
-  const length = Math.hypot(forward, right) || 1;
-  const f = forward / length * speed * delta;
-  const r = right / length * speed * delta;
-  const direction = new THREE.Vector3();
-  camera.getWorldDirection(direction);
-  direction.y = 0; direction.normalize();
-  const rightVector = new THREE.Vector3().crossVectors(direction, camera.up).normalize();
-  const dx = direction.x * f + rightVector.x * r;
-  const dz = direction.z * f + rightVector.z * r;
-  const current = camera.position;
-  if (!collides(current.x + dx, current.z)) current.x += dx;
-  if (!collides(current.x, current.z + dz)) current.z += dz;
-  current.y = 1.68;
+  if(!controls.isLocked) return;
+  const forward=Number(keys.forward)-Number(keys.backward);
+  const right=Number(keys.right)-Number(keys.left);
+  playerMoving=!!(forward||right);
+  const direction=new THREE.Vector3(); camera.getWorldDirection(direction); direction.y=0; direction.normalize();
+  if(playerMoving){
+    const speed=keys.run?5.3:3.15, len=Math.hypot(forward,right)||1;
+    const f=forward/len*speed*delta, r=right/len*speed*delta;
+    const rightVector=new THREE.Vector3().crossVectors(direction,camera.up).normalize();
+    const dx=direction.x*f+rightVector.x*r, dz=direction.z*f+rightVector.z*r;
+    if(!collides(playerPosition.x+dx,playerPosition.z)) playerPosition.x+=dx;
+    if(!collides(playerPosition.x,playerPosition.z+dz)) playerPosition.z+=dz;
+  }
+  if(playerAvatar){
+    playerAvatar.position.copy(playerPosition);
+    const movingDirection=direction.clone();
+    if(playerMoving) playerAvatar.rotation.y=Math.atan2(movingDirection.x,movingDirection.z)+Math.PI;
+  }
+  if(cameraMode==='fps') camera.position.set(playerPosition.x,1.68,playerPosition.z);
+  else {
+    const back=direction.clone().multiplyScalar(-3.4);
+    camera.position.set(playerPosition.x+back.x,playerPosition.y+2.05,playerPosition.z+back.z);
+  }
 }
-
 function animate() {
   requestAnimationFrame(animate);
-  const delta = Math.min(clock.getDelta(), 0.05);
-  const elapsed = clock.elapsedTime;
-  for (const character of idleCharacters) {
-    const t = elapsed * 0.8 + character.phase;
-    character.model.position.y = character.baseY + Math.sin(t) * 0.006;
-    character.model.rotation.z = character.baseRotationZ + Math.sin(t * 0.65) * 0.004;
-    if (character.rig?.headBone) {
-      const target = character.model.worldToLocal(camera.position.clone());
-      const dx = target.x;
-      const dz = target.z;
-      const distance = Math.hypot(dx, dz);
-      const desiredYaw = distance < 5.5 ? Math.atan2(dx, dz) : Math.sin(t * 0.35) * 0.10;
-      character.rig.headBone.rotation.y = THREE.MathUtils.damp(
-        character.rig.headBone.rotation.y,
-        THREE.MathUtils.clamp(desiredYaw, -0.62, 0.62),
-        3.2,
-        delta
-      );
-    }
-  }
+  const delta=Math.min(clock.getDelta(),.05), elapsed=clock.elapsedTime;
   updateMovement(delta);
-  renderer.render(scene, camera);
+  const cameraDir=new THREE.Vector3(); camera.getWorldDirection(cameraDir); cameraDir.y=0; cameraDir.normalize();
+  const animateRig=(rig,t,walking)=>{
+    if(!rig)return;
+    const swing=walking?Math.sin(t*9):Math.sin(t*1.4)*.025;
+    rig.leftLeg.rotation.x=swing*.72; rig.rightLeg.rotation.x=-swing*.72;
+    rig.leftArm.rotation.x=-swing*.58; rig.rightArm.rotation.x=swing*.58;
+    rig.spine.rotation.x=walking?Math.sin(t*18)*.025:Math.sin(t*1.5)*.012;
+  };
+  if(playerAvatar){
+    const yaw=playerAvatar.rotation.y;
+    const localDir=new THREE.Vector3(cameraDir.x,0,cameraDir.z).applyAxisAngle(new THREE.Vector3(0,1,0),-yaw);
+    const desired=Math.atan2(localDir.x,localDir.z);
+    if(playerRig?.head) playerRig.head.rotation.y=THREE.MathUtils.damp(playerRig.head.rotation.y,THREE.MathUtils.clamp(desired,-.72,.72),8,delta);
+    const phase=elapsed*(keys.run?13:9);
+    animateRig(playerRig,phase,playerMoving);
+  }
+  for(const c of idleCharacters){
+    const target=new THREE.Vector3(cameraDir.x,0,cameraDir.z);
+    const local=target.applyAxisAngle(new THREE.Vector3(0,1,0),-c.model.rotation.y);
+    const yaw=Math.atan2(local.x,local.z);
+    if(c.rig?.head)c.rig.head.rotation.y=THREE.MathUtils.damp(c.rig.head.rotation.y,THREE.MathUtils.clamp(yaw,-.72,.72),5,delta);
+    animateRig(c.rig,elapsed*.7+c.phase,false);
+  }
+  renderer.render(scene,camera);
 }
 
 window.addEventListener('resize', () => {
