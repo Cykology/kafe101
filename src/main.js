@@ -1,7 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const root = document.getElementById('game-root');
 const overlay = document.getElementById('overlay');
@@ -250,79 +249,100 @@ pendant(4.8, -4.0, 18);
 addBox('Entry mat', 0, 0.015, 5.5, 1.85, 0.025, 1.0, mat(0x513326));
 addBox('Exterior ground', 0, -0.25, 8.0, 6.5, 0.2, 4.0, mat(0x393c31), { castShadow: false });
 
-// Four supplied character models. This is a local visual preview; multiplayer
-// seat ownership and unique assignment will be connected in the multiplayer stage.
+// KAFE 101 original procedural characters: independent geometry + articulated pivots.
 const characterRoster = [
-  { id: 'bear', name: 'Ayı', file: '/characters/bear.glb', targetHeight: 1.70, position: [-3.35, 0, -1.75], rotation: -Math.PI / 2 },
-  { id: 'dwarf', name: 'Cüce', file: '/characters/dwarf.glb', targetHeight: 0.95, position: [3.35, 0, -1.75], rotation: Math.PI / 2 },
-  { id: 'hulk', name: 'Hulk', file: '/characters/hulk.glb', targetHeight: 1.85, position: [-3.35, 0, 2.8], rotation: -Math.PI / 2 },
-  { id: 'panda', name: 'Panda', file: '/characters/panda.glb', targetHeight: 1.25, position: [3.35, 0, 2.8], rotation: Math.PI / 2 },
+  { id: 'bear', name: 'Ayı', kind: 'bear', targetHeight: 1.70, position: [-3.35, 0, -1.75], rotation: -Math.PI / 2 },
+  { id: 'dwarf', name: 'Cüce', kind: 'dwarf', targetHeight: 0.95, position: [3.35, 0, -1.75], rotation: Math.PI / 2 },
+  { id: 'hulk', name: 'Hulk', kind: 'hulk', targetHeight: 1.85, position: [-3.35, 0, 2.8], rotation: -Math.PI / 2 },
+  { id: 'panda', name: 'Panda', kind: 'panda', targetHeight: 1.25, position: [3.35, 0, 2.8], rotation: Math.PI / 2 },
 ];
 
-function shuffledCharacters(items) {
-  const result = [...items];
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
+function makeCharMaterial(color, roughness=.88, metalness=0) {
+  return new THREE.MeshStandardMaterial({color, roughness, metalness});
 }
-
-// Procedural skinning rig for the supplied unrigged, single-mesh character assets.
-function createStarterRig(model) {
-  let mesh = null;
-  model.traverse((o) => { if (!mesh && o.isMesh) mesh = o; });
-  if (!mesh || mesh.isSkinnedMesh) return null;
-  const geometry = mesh.geometry.clone();
-  geometry.computeBoundingBox();
-  const b = geometry.boundingBox;
-  const h = Math.max(b.max.y - b.min.y, 0.001);
-  const w = Math.max(b.max.x - b.min.x, 0.001);
-  const cx = (b.min.x + b.max.x) * 0.5;
-  const smooth = (v,a,z) => THREE.MathUtils.smoothstep(v,a,z);
-  const indices = [], weights = [];
-  const p = geometry.attributes.position;
-  for (let i=0;i<p.count;i++) {
-    const x=p.getX(i)-cx, y=p.getY(i), side=Math.sign(x)||1, ax=Math.abs(x);
-    const head=smooth(y,b.min.y+h*.73,b.min.y+h*.91);
-    const armBand=smooth(y,b.min.y+h*.38,b.min.y+h*.58)*(1-smooth(y,b.min.y+h*.72,b.min.y+h*.82));
-    const arm=armBand*smooth(ax,w*.16,w*.39);
-    const legBand=1-smooth(y,b.min.y+h*.08,b.min.y+h*.39);
-    const leg=legBand*smooth(ax,w*.025,w*.22);
-    const rootWeight=Math.min(.22,legBand*.22+.025);
-    const spineWeight=Math.max(.02,1-head-arm-leg-rootWeight);
-    const raw=[rootWeight,spineWeight,head,side<0?arm:0,side>0?arm:0,side<0?leg:0,side>0?leg:0];
-    const sum=raw.reduce((a,v)=>a+v,0);
-    const sorted=raw.map((v,j)=>[v,j]).sort((a,z)=>z[0]-a[0]).slice(0,4);
-    const total=sorted.reduce((a,v)=>a+v[0],0)||1;
-    for(let k=0;k<4;k++){indices.push(sorted[k]?.[1]??0);weights.push((sorted[k]?.[0]??0)/total);}
-  }
-  geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(indices,4));
-  geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
-  const rootBone=new THREE.Bone(); rootBone.name='Root'; rootBone.position.y=b.min.y;
-  const spine=new THREE.Bone(); spine.name='Spine'; spine.position.set(0,h*.43,0); rootBone.add(spine);
-  const head=new THREE.Bone(); head.name='Head'; head.position.set(0,h*.38,0); spine.add(head);
-  const leftArm=new THREE.Bone(); leftArm.name='LeftArm'; leftArm.position.set(-w*.22,h*.23,0); spine.add(leftArm);
-  const rightArm=new THREE.Bone(); rightArm.name='RightArm'; rightArm.position.set(w*.22,h*.23,0); spine.add(rightArm);
-  const leftLeg=new THREE.Bone(); leftLeg.name='LeftLeg'; leftLeg.position.set(-w*.13,h*.08,0); rootBone.add(leftLeg);
-  const rightLeg=new THREE.Bone(); rightLeg.name='RightLeg'; rightLeg.position.set(w*.13,h*.08,0); rootBone.add(rightLeg);
-  const skinned=new THREE.SkinnedMesh(geometry,mesh.material);
-  skinned.name=mesh.name||'CharacterRigMesh';
-  skinned.position.copy(mesh.position); skinned.quaternion.copy(mesh.quaternion); skinned.scale.copy(mesh.scale);
-  skinned.castShadow=true; skinned.receiveShadow=true;
-  const parent=mesh.parent; parent.add(rootBone); parent.add(skinned); parent.remove(mesh);
-  model.updateMatrixWorld(true);
-  const bones=[rootBone,spine,head,leftArm,rightArm,leftLeg,rightLeg];
-  skinned.bind(new THREE.Skeleton(bones)); skinned.frustumCulled=false;
-  return {rootBone,spine,head,leftArm,rightArm,leftLeg,rightLeg,skinned,height:h};
+function addCharMesh(parent, geometry, material, position, scale=[1,1,1], name='') {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name; mesh.position.set(...position); mesh.scale.set(...scale);
+  mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
 }
-
-function applyCharacterScale(model, character) {
-  model.updateMatrixWorld(true);
-  const box=new THREE.Box3().setFromObject(model), size=new THREE.Vector3();
-  box.getSize(size);
-  model.scale.setScalar(character.targetHeight/Math.max(size.y,.001));
-  model.updateMatrixWorld(true);
+function charSphere(parent, material, position, scale, name='') {
+  return addCharMesh(parent, new THREE.SphereGeometry(1, 20, 14), material, position, scale, name);
+}
+function charCapsule(parent, material, position, radius, length, name='') {
+  return addCharMesh(parent, new THREE.CapsuleGeometry(radius, length, 4, 10), material, position, [1,1,1], name);
+}
+function makeCharacter(config) {
+  const kind=config.kind;
+  const palette={
+    bear:{fur:0x765039,light:0x9b7050,dark:0x33231c,skin:0x4b3024,shirt:0x314b43},
+    dwarf:{fur:0x70462d,light:0xd5a16c,dark:0x38251d,skin:0xe0a978,shirt:0x42604b},
+    hulk:{fur:0x4d9b4d,light:0x76bd62,dark:0x27472c,skin:0x397c3e,shirt:0x397c3e},
+    panda:{fur:0xf0eee5,light:0xffffff,dark:0x17191b,skin:0x17191b,shirt:0x242b31}
+  }[kind];
+  const m={body:makeCharMaterial(palette.fur),light:makeCharMaterial(palette.light),dark:makeCharMaterial(palette.dark),skin:makeCharMaterial(palette.skin),shirt:makeCharMaterial(palette.shirt),eye:makeCharMaterial(0x171311,.35),white:makeCharMaterial(0xfff8e9),accent:makeCharMaterial(kind==='dwarf'?0x9b3f32:0xb8874b)};
+  const root=new THREE.Group(); root.name='KAFE101-'+config.id;
+  const scale=config.targetHeight/1.82; root.scale.setScalar(scale);
+  const hips=new THREE.Group(); hips.name='Hips'; hips.position.y=.88; root.add(hips);
+  const torso=new THREE.Group(); torso.name='Spine'; hips.add(torso);
+  const broad=kind==='hulk'?1.34:kind==='bear'?1.18:kind==='panda'?1.08:.94;
+  charSphere(torso,m.shirt,[0,.34,0],[.34*broad,.43,.22*broad],'Torso');
+  charSphere(torso,m.body,[0,.64,0],[.28,.17,.21],'Neck');
+  // Belly/chest details and outfit accents.
+  if(kind==='bear'||kind==='panda') charSphere(torso,m.light,[0,.27,.145],[.23,.27,.09],'Belly patch');
+  if(kind==='hulk'){
+    charSphere(torso,m.body,[-.29,.55,0],[.19,.2,.2],'Left shoulder');
+    charSphere(torso,m.body,[.29,.55,0],[.19,.2,.2],'Right shoulder');
+    for(let i=0;i<3;i++) charSphere(torso,m.light,[0,.47+i*.1,.218],[.19-i*.015,.018,.012],'Chest detail');
+  }
+  if(kind==='dwarf'){
+    charSphere(torso,m.accent,[0,.12,.205],[.26,.07,.025],'Belt');
+    charSphere(torso,m.dark,[0,.12,.235],[.065,.065,.025],'Belt buckle');
+  }
+  const head=new THREE.Group(); head.name='Head'; head.position.set(0,.79,0); torso.add(head);
+  charSphere(head,m.body,[0,.12,0],[kind==='hulk'?.25:.23,kind==='dwarf'?.24:.25,.22],'Head mesh');
+  if(kind==='bear'||kind==='panda'){
+    for(const x of [-.17,.17]) charSphere(head,m.body,[x,.31,0],[.105,.11,.08],'Ear');
+    if(kind==='panda') for(const x of [-.105,.105]) charSphere(head,m.dark,[x,.12,.188],[.085,.11,.035],'Eye patch');
+    for(const x of [-.095,.095]) charSphere(head,m.eye,[x,.14,.204],[.027,.034,.018],'Eye');
+    charSphere(head,m.light,[0,.035,.205],[.12,.085,.08],'Muzzle');
+    charSphere(head,m.dark,[0,.075,.273],[.045,.03,.022],'Nose');
+  } else {
+    for(const x of [-.09,.09]) charSphere(head,m.eye,[x,.15,.205],[.025,.03,.018],'Eye');
+    charSphere(head,m.skin,[0,.075,.215],[.065,.055,.045],'Nose');
+    if(kind==='dwarf'){
+      charSphere(head,m.light,[0,-.005,.19],[.17,.19,.09],'Beard');
+      charSphere(head,m.light,[0,-.11,.205],[.115,.105,.07],'Beard tip');
+      charSphere(head,m.dark,[0,.34,0],[.25,.09,.23],'Hair');
+    } else {
+      charSphere(head,m.dark,[0,.02,.20],[.11,.035,.025],'Brow');
+    }
+  }
+  const arms=[], legs=[];
+  for(const side of [-1,1]){
+    const arm=new THREE.Group(); arm.name=side<0?'LeftArm':'RightArm'; arm.position.set(side*.39,.57,0); torso.add(arm);
+    charSphere(arm,m.body,[0,-.06,0],[.16,.17,.16],'Shoulder');
+    charCapsule(arm,m.body,[0,-.25,0],kind==='hulk'?.115:.085,.28,'Upper arm');
+    const elbow=new THREE.Group(); elbow.name='Elbow'; elbow.position.y=-.43; arm.add(elbow);
+    charCapsule(elbow,m.body,[0,-.17,0],kind==='hulk'?.10:.072,.22,'Forearm');
+    charSphere(elbow,m.skin,[0,-.34,.015],[.085,.075,.075],'Hand');
+    arms.push({upper:arm,lower:elbow});
+    const leg=new THREE.Group(); leg.name=side<0?'LeftLeg':'RightLeg'; leg.position.set(side*.17,-.02,0); hips.add(leg);
+    charCapsule(leg,m.dark,[0,-.22,0],kind==='hulk'?.12:.095,.25,'Thigh');
+    const knee=new THREE.Group(); knee.name='Knee'; knee.position.y=-.42; leg.add(knee);
+    charCapsule(knee,m.dark,[0,-.17,0],kind==='hulk'?.105:.078,.22,'Shin');
+    charSphere(knee,m.dark,[0,-.31,.075],[.105,.065,.17],'Foot');
+    legs.push({upper:leg,lower:knee});
+  }
+  // Character-specific silhouette additions.
+  if(kind==='bear'){
+    charSphere(torso,m.light,[0,.30,.22],[.12,.16,.035],'Chest patch');
+  }
+  if(kind==='panda'){
+    for(const side of [-1,1]) charSphere(head,m.dark,[side*.17,.31,0],[.105,.11,.085],'Panda ear');
+  }
+  root.userData={characterId:config.id,rig:{hips,torso,head,arms,legs},gait:Math.random()*Math.PI*2};
+  root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  return root;
 }
 
 function makeCharacterMenu() {
@@ -331,10 +351,7 @@ function makeCharacterMenu() {
   panel.innerHTML='<div class="lab-title">KARAKTER TESTİ</div><div class="lab-subtitle">Avatarını seç</div><div class="lab-list"></div><div class="lab-modes"><button data-mode="fps">FPS</button><button data-mode="tps">TPS</button></div><button class="lab-resume">OYUNA DÖN</button><div class="lab-help">M: Menüyü aç · V: Kamera · WASD: Hareket</div>';
   root.appendChild(panel);
   const list=panel.querySelector('.lab-list');
-  for(const c of characterRoster){
-    const b=document.createElement('button'); b.className='lab-character'; b.textContent=c.name; b.dataset.character=c.id;
-    b.addEventListener('click',()=>selectPlayerCharacter(c.id)); list.appendChild(b);
-  }
+  for(const c of characterRoster){const b=document.createElement('button');b.className='lab-character';b.textContent=c.name;b.dataset.character=c.id;b.addEventListener('click',()=>selectPlayerCharacter(c.id));list.appendChild(b);}
   panel.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setCameraMode(b.dataset.mode)));
   panel.querySelector('.lab-resume').addEventListener('click',()=>{characterMenuOpen=false;panel.classList.remove('open');controls.lock();});
   updateCharacterMenu();
@@ -347,70 +364,37 @@ function setCameraMode(mode){
   cameraMode=mode;
   if(playerAvatar) playerAvatar.visible=mode==='tps';
   if(mode==='fps') camera.position.set(playerPosition.x,1.68,playerPosition.z);
-  updateCharacterMenu();
-  showToast(mode.toUpperCase()+' kamera');
+  updateCharacterMenu(); showToast(mode.toUpperCase()+' kamera');
 }
 function rebuildRemoteCharacters(exceptId){
   for(const item of remoteCharacters){
     scene.remove(item.model);
-    const at=colliders.indexOf(item.collider);
-    if(at>=0) colliders.splice(at,1);
-    const idleAt=idleCharacters.findIndex(x=>x.model===item.model);
-    if(idleAt>=0) idleCharacters.splice(idleAt,1);
+    const at=colliders.indexOf(item.collider); if(at>=0)colliders.splice(at,1);
+    const idleAt=idleCharacters.findIndex(x=>x.model===item.model);if(idleAt>=0)idleCharacters.splice(idleAt,1);
   }
   remoteCharacters.length=0;
   const seats=[[-3.35,0,-1.75,-Math.PI/2],[3.35,0,-1.75,Math.PI/2],[-3.35,0,2.8,-Math.PI/2],[3.35,0,2.8,Math.PI/2]];
-  const others=characterRoster.filter(c=>c.id!==exceptId&&characterAssets.has(c.id));
+  const others=characterRoster.filter(c=>c.id!==exceptId);
   others.forEach((c,i)=>{
-    const model=characterAssets.get(c.id).clone(true);
-    model.position.set(seats[i][0],0,seats[i][2]); model.rotation.y=seats[i][3];
-    model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
-    scene.add(model);
-    const rig=null;
-    const idle={model,rig,phase:Math.random()*Math.PI*2,baseY:0};
-    idleCharacters.push(idle);
-    model.updateMatrixWorld(true);
-    const box=new THREE.Box3().setFromObject(model);
-    const fx=Math.max(.34,Math.min(.62,(box.max.x-box.min.x)*.34));
-    const fz=Math.max(.34,Math.min(.62,(box.max.z-box.min.z)*.34));
+    const model=makeCharacter(c);model.position.set(seats[i][0],0,seats[i][2]);model.rotation.y=seats[i][3];scene.add(model);
+    const idle={model,phase:Math.random()*Math.PI*2};idleCharacters.push(idle);
+    const box=new THREE.Box3().setFromObject(model),fx=Math.max(.34,Math.min(.62,(box.max.x-box.min.x)*.34)),fz=Math.max(.34,Math.min(.62,(box.max.z-box.min.z)*.34));
     const collider={minX:model.position.x-fx,maxX:model.position.x+fx,minZ:model.position.z-fz,maxZ:model.position.z+fz,pad:.22};
-    colliders.push(collider);
-    remoteCharacters.push({model,rig,collider});
+    colliders.push(collider);remoteCharacters.push({model,collider});
   });
 }
 function selectPlayerCharacter(id){
-  const asset=characterAssets.get(id), config=characterRoster.find(c=>c.id===id);
-  if(!asset||!config) return;
-  if(playerAvatar) scene.remove(playerAvatar);
-  playerAvatar=asset.clone(true); playerAvatar.userData.characterId=id;
-  applyCharacterScale(playerAvatar,config);
-  playerAvatar.position.copy(playerPosition);
-  playerAvatar.rotation.y=Math.PI;
-  playerAvatar.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
-  scene.add(playerAvatar);
-  playerRig=null;
-  playerAvatar.visible=cameraMode==='tps';
-  rebuildRemoteCharacters(id);
-  updateCharacterMenu();
-  showToast(config.name+' karakteri seçildi');
+  const config=characterRoster.find(c=>c.id===id);if(!config)return;
+  if(playerAvatar)scene.remove(playerAvatar);
+  playerAvatar=makeCharacter(config);playerAvatar.userData.characterId=id;playerAvatar.position.copy(playerPosition);playerAvatar.rotation.y=Math.PI;
+  scene.add(playerAvatar);playerRig=playerAvatar.userData.rig;playerAvatar.visible=cameraMode==='tps';
+  rebuildRemoteCharacters(id);updateCharacterMenu();showToast(config.name+' karakteri seçildi');
 }
-
-async function loadCharacterPreview() {
-  const loader=new GLTFLoader();
-  const results=await Promise.allSettled(characterRoster.map(async c=>{
-    const gltf=await loader.loadAsync(c.file);
-    const asset=gltf.scene; asset.name='Asset-'+c.id; applyCharacterScale(asset,c);
-    characterAssets.set(c.id,asset);
-    return c;
-  }));
-  const ready=characterRoster.filter(c=>characterAssets.has(c.id));
-  if(!ready.length){showToast('Karakter modelleri yüklenemedi');return;}
-  selectPlayerCharacter(ready[0].id);
-  makeCharacterMenu();
-  if(ready.length!==4) console.error('Karakter yükleme hataları:',results.filter(x=>x.status==='rejected'));
-  showToast('Oyuncu avatarı ve '+remoteCharacters.length+' karakter yüklendi');
+function loadCharacterPreview(){
+  for(const c of characterRoster)characterAssets.set(c.id,c);
+  selectPlayerCharacter(characterRoster[0].id);makeCharacterMenu();
+  showToast('KAFE 101 karakterleri hazır');
 }
-
 // Collision helper: move axis-by-axis to slide along furniture.
 function collides(x, z) {
   if (x < -7.45 || x > 7.45 || z < -5.95 || z > 6.15) return true;
@@ -495,17 +479,27 @@ function animate() {
   const cameraDir=new THREE.Vector3(); camera.getWorldDirection(cameraDir); cameraDir.y=0; cameraDir.normalize();
   const animateRig=(rig,t,walking)=>{
     if(!rig)return;
-    const swing=walking?Math.sin(t*9):Math.sin(t*1.4)*.025;
-    rig.leftLeg.rotation.x=swing*.72; rig.rightLeg.rotation.x=-swing*.72;
-    rig.leftArm.rotation.x=-swing*.58; rig.rightArm.rotation.x=swing*.58;
-    rig.spine.rotation.x=walking?Math.sin(t*18)*.025:Math.sin(t*1.5)*.012;
+    const swing=walking?Math.sin(t):Math.sin(t*1.25)*.035;
+    const lift=walking?Math.max(0,Math.cos(t*2))*.11:0;
+    rig.legs.forEach((leg,i)=>{
+      const sign=i===0?1:-1;
+      leg.upper.rotation.x=swing*.62*sign;
+      leg.lower.rotation.x=walking?Math.max(0,-swing*sign)*.72:0;
+    });
+    rig.arms.forEach((arm,i)=>{
+      const sign=i===0?-1:1;
+      arm.upper.rotation.x=-swing*.48*sign;
+      arm.lower.rotation.x=walking?-.18+Math.max(0,swing*sign)*.25:0;
+    });
+    rig.hips.position.y=.88+(walking?lift*.22:Math.sin(t*1.25)*.008);
+    rig.torso.rotation.x=walking?Math.sin(t*2)*.025:Math.sin(t*1.25)*.008;
   };
   if(playerAvatar){
     const yaw=playerAvatar.rotation.y;
     const localDir=new THREE.Vector3(cameraDir.x,0,cameraDir.z).applyAxisAngle(new THREE.Vector3(0,1,0),-yaw);
     const desired=Math.atan2(localDir.x,localDir.z);
     if(playerRig?.head) playerRig.head.rotation.y=THREE.MathUtils.damp(playerRig.head.rotation.y,THREE.MathUtils.clamp(desired,-.72,.72),8,delta);
-    const phase=elapsed*(keys.run?13:9);
+    const phase=elapsed*(keys.run?13:9)+playerAvatar.userData.gait;
     animateRig(playerRig,phase,playerMoving);
   }
   for(const c of idleCharacters){
@@ -513,7 +507,7 @@ function animate() {
     const local=target.applyAxisAngle(new THREE.Vector3(0,1,0),-c.model.rotation.y);
     const yaw=Math.atan2(local.x,local.z);
     if(c.rig?.head)c.rig.head.rotation.y=THREE.MathUtils.damp(c.rig.head.rotation.y,THREE.MathUtils.clamp(yaw,-.72,.72),5,delta);
-    animateRig(c.rig,elapsed*.7+c.phase,false);
+    animateRig(c.model.userData.rig,elapsed*.7+c.phase,false);
   }
   renderer.render(scene,camera);
 }
@@ -525,8 +519,8 @@ window.addEventListener('resize', () => {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.7));
 });
 
-// Load the four supplied character models for the current visual prototype.
-loadCharacterPreview().catch((error) => { console.error('Karakterler yüklenemedi:', error); showToast('Karakter modelleri yüklenemedi'); });
+// Build original articulated KAFE 101 characters locally; no external model files required.
+loadCharacterPreview();
 
 // Remove the loading curtain after the first scene frame.
 renderer.render(scene, camera);
