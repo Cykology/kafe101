@@ -56,3 +56,9 @@ h1 em { color: #d3a15e; font-style: normal; }
 .lab-modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px}
 .lab-help{margin-top:10px;color:#9e8a75;font-size:9px;line-height:1.5}
 @media(max-width:650px){#character-lab{top:65px;right:10px;width:150px;padding:10px}.lab-character{padding:7px 3px;font-size:10px}.lab-help{font-size:8px}}
+
+#character-lab{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s,visibility .18s}
+#character-lab.open{opacity:1;visibility:visible;pointer-events:auto}
+#character-lab button{cursor:pointer;pointer-events:auto}
+.lab-resume{width:100%;margin-top:9px;padding:9px;border:1px solid rgba(211,161,94,.55);border-radius:7px;background:linear-gradient(135deg,#d7a15d,#a86e35);color:#20150d;font:800 10px 'DM Sans',sans-serif;letter-spacing:.08em}
+.lab-resume:hover{filter:brightness(1.08)}
